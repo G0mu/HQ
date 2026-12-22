@@ -271,3 +271,474 @@
           <input type="time" id="newBlockEnd" value="17:00" />
           <input type="color" id="newBlockColor" value="#38bdf8" title="Block color" style="height: 36px; width: 42px; padding: 2px; background: var(--bg); border: 1px solid rgba(148,163,184,0.3); border-radius: 8px;" />
           <button class="btn primary" id="addBlockBtn">Add Block</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: JUPITER'S ROUTINE & TRAINING LOG -->
+    <section id="tab-jupiter" class="panel">
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <div>
+            <h2>Jupiter's Daily Progress</h2>
+            <div class="muted" id="jupiterPercentText">0 of 0 tasks completed</div>
+          </div>
+          <div class="row">
+            <div class="streak-badge">Streak: <span id="streakCount">0</span> days</div>
+            <button class="btn" id="completeDayBtn">Log Day Complete (+1)</button>
+            <button class="btn danger" id="resetJupiterBtn">Daily Reset</button>
+          </div>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="jupiterProgress"></div></div>
+      </div>
+
+      <div class="grid-2" id="jupiterGroups"></div>
+
+      <div class="card" style="margin-top: 16px;">
+        <h2>Training Notes</h2>
+        <div class="row" style="margin-bottom: 10px;">
+          <textarea id="jupiterNoteInput" placeholder="Log wins, leash reactivity, new tricks, or reminders..."></textarea>
+        </div>
+        <button class="btn primary" id="saveNoteBtn">Save Note</button>
+        <div id="jupiterNotesList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: INTERACTIVE MONDAY MEAL PREP BOARD -->
+    <section id="tab-prep" class="panel">
+      <div class="card">
+        <h2>Batch-Cooking Timers</h2>
+        <div class="row" style="margin-bottom: 10px;">
+          <button class="btn" data-preset="Rice|18">Rice (18m)</button>
+          <button class="btn" data-preset="Oven Bacon|20">Oven Bacon (20m)</button>
+          <button class="btn" data-preset="Pasta Boil|10">Pasta Boil (10m)</button>
+          <button class="btn" data-preset="Simmer Sauce|15">Simmer Sauce (15m)</button>
+        </div>
+        <div class="row">
+          <input type="text" id="customTimerLabel" placeholder="Custom timer name" />
+          <input type="number" id="customTimerMins" value="10" min="1" max="180" style="width: 80px;" />
+          <button class="btn primary" id="addTimerBtn">Start Timer</button>
+        </div>
+        <div class="timer-grid" id="timerGrid"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Prep Checklist</h2>
+          <div id="prepChecklist"></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+            <h2 style="margin: 0;">Scaled Ingredients</h2>
+            <span class="clock-pill" style="font-size: 0.85rem;"><span id="servingCount">4</span> servings</span>
+          </div>
+          <input type="range" id="servingSlider" min="1" max="10" value="4" style="width: 100%; accent-color: var(--accent); margin-bottom: 12px;" />
+          <div id="ingredientList"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'night_shift_cmd_v1';
+
+    const DEFAULT_STATE = {
+      mode: 'regular',
+      customBlocks: [],
+      jupiterDone: {},
+      streak: 0,
+      notes: [],
+      prepDone: {},
+      servings: 4
+    };
+
+    const BASE_SCHEDULES = {
+      regular: [
+        { title: 'Night Shift (6 PM – 6 AM)', start: '18:00', end: '06:00', color: '#818cf8' },
+        { title: 'Morning Wind-Down & Jupiter', start: '06:00', end: '07:30', color: '#34d399' },
+        { title: 'Sleep Window', start: '07:30', end: '15:00', color: '#334155' },
+        { title: 'Errands / Meal / Jupiter Walk', start: '15:00', end: '18:00', color: '#38bdf8' }
+      ],
+      tuesday: [
+        { title: 'Tuesday OT Shift', start: '14:00', end: '18:00', color: '#fbbf24' },
+        { title: 'Regular Night Shift', start: '18:00', end: '06:00', color: '#818cf8' },
+        { title: 'Morning Wind-Down & Jupiter', start: '06:00', end: '07:15', color: '#34d399' },
+        { title: 'Compressed Sleep', start: '07:15', end: '13:30', color: '#334155' }
+      ],
+      recovery: [
+        { title: 'Light Sleep / Reset', start: '06:30', end: '11:30', color: '#334155' },
+        { title: 'Monday Meal Prep Batch', start: '12:00', end: '15:30', color: '#38bdf8' },
+        { title: 'Jupiter Training & Enrichment', start: '15:30', end: '17:30', color: '#34d399' },
+        { title: 'Free Time / Early Night', start: '17:30', end: '22:30', color: '#a78bfa' }
+      ]
+    };
+
+    const JUPITER_TASKS = {
+      'Feeding': [
+        { id: 'f1', text: 'Morning meal + fresh water' },
+        { id: 'f2', text: 'Evening meal + supplements (if any)' }
+      ],
+      'Walks': [
+        { id: 'w1', text: 'Post-shift decompression walk' },
+        { id: 'w2', text: 'Pre-shift structured walk' }
+      ],
+      'Obedience': [
+        { id: 'o1', text: '10-min recall / stay drill' },
+        { id: 'o2', text: 'Loose-leash heel check-in' }
+      ],
+      'Enrichment': [
+        { id: 'e1', text: 'Puzzle feeder / lick mat / sniff game' },
+        { id: 'e2', text: 'Quick play or fetch session' }
+      ]
+    };
+
+    const PREP_TASKS = [
+      { id: 'p1', text: 'Line sheet pan & bake bacon in oven (400°F)' },
+      { id: 'p2', text: 'Rinse & cook white rice batch' },
+      { id: 'p3', text: 'Boil pasta & toss with olive oil / dairy-free sauce' },
+      { id: 'p4', text: 'Prep Asian-inspired protein & stir-fry veggies' },
+      { id: 'p5', text: 'Portion meals into containers & label' }
+    ];
+
+    const BASE_INGREDIENTS = [
+      { name: 'White rice (uncooked)', amt: 0.5, unit: 'cup' },
+      { name: 'Pasta (dry)', amt: 2, unit: 'oz' },
+      { name: 'Bacon strips', amt: 2, unit: 'slices' },
+      { name: 'Chicken / Protein', amt: 5, unit: 'oz' },
+      { name: 'Stir-fry veggies', amt: 1, unit: 'cup' },
+      { name: 'Soy sauce / garlic base', amt: 1, unit: 'tbsp' }
+    ];
+
+    let state = loadState();
+    let timers = [];
+
+    function loadState() {
+      try {
+        return { ...DEFAULT_STATE, ...(JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}) };
+      } catch {
+        return { ...DEFAULT_STATE };
+      }
+    }
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    // Tabs
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // Time helpers
+    function toMins(hhmm) {
+      const [h, m] = hhmm.split(':').map(Number);
+      return h * 60 + m;
+    }
+    function polar(cx, cy, r, angleDeg) {
+      const rad = ((angleDeg - 90) * Math.PI) / 180;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+    function arcPath(cx, cy, r, startDeg, endDeg) {
+      let sweep = (endDeg - startDeg + 360) % 360;
+      if (sweep === 0) sweep = 359.9;
+      const start = polar(cx, cy, r, startDeg);
+      const end = polar(cx, cy, r, (startDeg + sweep) % 360);
+      const largeArc = sweep > 180 ? 1 : 0;
+      return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`;
+    }
+
+    function getActiveBlocks() {
+      return [...(BASE_SCHEDULES[state.mode] || []), ...state.customBlocks];
+    }
+
+    function renderSchedule() {
+      document.querySelectorAll('.mode-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mode === state.mode);
+      });
+
+      const blocks = getActiveBlocks();
+      const now = new Date();
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+
+      let current = null;
+      for (const b of blocks) {
+        const s = toMins(b.start), e = toMins(b.end);
+        const inside = s < e ? (nowMins >= s && nowMins < e) : (nowMins >= s || nowMins < e);
+        if (inside) { current = b; break; }
+      }
+      document.getElementById('currentBlockBanner').textContent = current
+        ? `Now: ${current.title}`
+        : 'Now: Open / Unscheduled';
+
+      const svg = document.getElementById('radialClock');
+      let html = `<circle cx="130" cy="130" r="100" fill="none" stroke="#1e293b" stroke-width="26"/>`;
+      blocks.forEach((b) => {
+        const sDeg = (toMins(b.start) / 1440) * 360;
+        const eDeg = (toMins(b.end) / 1440) * 360;
+        html += `<path d="${arcPath(130, 130, 100, sDeg, eDeg)}" fill="none" stroke="${b.color}" stroke-width="24" stroke-linecap="butt" opacity="0.9"/>`;
+      });
+      [[0,'00'],[90,'06'],[180,'12'],[270,'18']].forEach(([deg, label]) => {
+        const p = polar(130, 130, 68, deg);
+        html += `<text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="600">${label}</text>`;
+      });
+      const needleDeg = (nowMins / 1440) * 360;
+      const tip = polar(130, 130, 114, needleDeg);
+      html += `<line x1="130" y1="130" x2="${tip.x}" y2="${tip.y}" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>`;
+      html += `<circle cx="130" cy="130" r="5" fill="#f8fafc"/>`;
+      svg.innerHTML = html;
+
+      const list = document.getElementById('blockList');
+      list.innerHTML = '';
+      blocks.forEach((b, idx) => {
+        const isCustom = idx >= (BASE_SCHEDULES[state.mode] || []).length;
+        const div = document.createElement('div');
+        div.className = 'block-item';
+        div.style.borderLeftColor = b.color;
+        div.innerHTML = `
+          <div>
+            <strong>${b.title}</strong>
+            <div class="block-meta">${b.start} – ${b.end}</div>
+          </div>
+          ${isCustom ? `<button class="btn danger" data-del="${idx - (BASE_SCHEDULES[state.mode] || []).length}">Remove</button>` : ''}
+        `;
+        list.appendChild(div);
+      });
+      list.querySelectorAll('[data-del]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.customBlocks.splice(Number(btn.dataset.del), 1);
+          saveState();
+          renderSchedule();
+        });
+      });
+    }
+
+    document.querySelectorAll('.mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.mode = btn.dataset.mode;
+        saveState();
+        renderSchedule();
+      });
+    });
+
+    document.getElementById('addBlockBtn').addEventListener('click', () => {
+      const title = document.getElementById('newBlockTitle').value.trim();
+      const start = document.getElementById('newBlockStart').value;
+      const end = document.getElementById('newBlockEnd').value;
+      const color = document.getElementById('newBlockColor').value;
+      if (!title || !start || !end) return;
+      state.customBlocks.push({ title, start, end, color });
+      document.getElementById('newBlockTitle').value = '';
+      saveState();
+      renderSchedule();
+    });
+
+    // Jupiter Log
+    function renderJupiter() {
+      const groupsEl = document.getElementById('jupiterGroups');
+      groupsEl.innerHTML = '';
+      let total = 0, done = 0;
+
+      Object.entries(JUPITER_TASKS).forEach(([group, tasks]) => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.style.marginBottom = '0';
+        let inner = `<h2>${group}</h2>`;
+        tasks.forEach((t) => {
+          total++;
+          const checked = !!state.jupiterDone[t.id];
+          if (checked) done++;
+          inner += `
+            <label class="checklist-item ${checked ? 'done' : ''}">
+              <input type="checkbox" data-jid="${t.id}" ${checked ? 'checked' : ''} />
+              <span>${t.text}</span>
+            </label>
+          `;
+        });
+        card.innerHTML = inner;
+        groupsEl.appendChild(card);
+      });
+
+      groupsEl.querySelectorAll('[data-jid]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          state.jupiterDone[cb.dataset.jid] = cb.checked;
+          saveState();
+          renderJupiter();
+        });
+      });
+
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      document.getElementById('jupiterProgress').style.width = pct + '%';
+      document.getElementById('jupiterPercentText').textContent = `${done} of ${total} tasks completed (${pct}%)`;
+      document.getElementById('streakCount').textContent = state.streak;
+
+      const notesEl = document.getElementById('jupiterNotesList');
+      notesEl.innerHTML = '';
+      state.notes.forEach((n, i) => {
+        const div = document.createElement('div');
+        div.className = 'note-item';
+        div.innerHTML = `
+          <div>
+            <div>${n.text}</div>
+            <div class="muted">${n.date}</div>
+          </div>
+          <button class="btn danger" data-ndel="${i}">×</button>
+        `;
+        notesEl.appendChild(div);
+      });
+      notesEl.querySelectorAll('[data-ndel]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.notes.splice(Number(btn.dataset.ndel), 1);
+          saveState();
+          renderJupiter();
+        });
+      });
+    }
+
+    document.getElementById('completeDayBtn').addEventListener('click', () => {
+      state.streak += 1;
+      saveState();
+      renderJupiter();
+    });
+    document.getElementById('resetJupiterBtn').addEventListener('click', () => {
+      state.jupiterDone = {};
+      saveState();
+      renderJupiter();
+    });
+    document.getElementById('saveNoteBtn').addEventListener('click', () => {
+      const input = document.getElementById('jupiterNoteInput');
+      const text = input.value.trim();
+      if (!text) return;
+      state.notes.unshift({ text, date: new Date().toLocaleString() });
+      input.value = '';
+      saveState();
+      renderJupiter();
+    });
+
+    // Meal Prep
+    function renderPrep() {
+      const cl = document.getElementById('prepChecklist');
+      cl.innerHTML = '';
+      PREP_TASKS.forEach((t) => {
+        const checked = !!state.prepDone[t.id];
+        const lbl = document.createElement('label');
+        lbl.className = `checklist-item ${checked ? 'done' : ''}`;
+        lbl.innerHTML = `<input type="checkbox" data-pid="${t.id}" ${checked ? 'checked' : ''} /><span>${t.text}</span>`;
+        cl.appendChild(lbl);
+      });
+      cl.querySelectorAll('[data-pid]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          state.prepDone[cb.dataset.pid] = cb.checked;
+          saveState();
+          renderPrep();
+        });
+      });
+
+      const slider = document.getElementById('servingSlider');
+      slider.value = state.servings;
+      document.getElementById('servingCount').textContent = state.servings;
+      const il = document.getElementById('ingredientList');
+      il.innerHTML = BASE_INGREDIENTS.map((ing) => {
+        const scaled = (ing.amt * state.servings).toFixed(ing.amt % 1 === 0 ? 0 : 1);
+        return `<div class="ing-row"><span>${ing.name}</span><strong>${scaled} ${ing.unit}</strong></div>`;
+      }).join('');
+    }
+
+    document.getElementById('servingSlider').addEventListener('input', (e) => {
+      state.servings = Number(e.target.value);
+      saveState();
+      renderPrep();
+    });
+
+    function addTimer(label, mins) {
+      timers.push({
+        id: Date.now() + Math.random(),
+        label,
+        remaining: Math.round(mins * 60),
+        running: true
+      });
+      renderTimers();
+    }
+
+    function renderTimers() {
+      const grid = document.getElementById('timerGrid');
+      grid.innerHTML = '';
+      timers.forEach((t) => {
+        const mm = String(Math.floor(Math.max(0, t.remaining) / 60)).padStart(2, '0');
+        const ss = String(Math.max(0, t.remaining) % 60).padStart(2, '0');
+        const div = document.createElement('div');
+        div.className = `timer-card ${t.remaining <= 0 ? 'done' : ''}`;
+        div.innerHTML = `
+          <div style="font-weight: 600; font-size: 0.9rem;">${t.label}</div>
+          <div class="timer-time">${t.remaining <= 0 ? 'DONE!' : `${mm}:${ss}`}</div>
+          <div class="row" style="justify-content: center;">
+            <button class="btn" data-toggle="${t.id}">${t.running ? 'Pause' : 'Start'}</button>
+            <button class="btn danger" data-tremove="${t.id}">×</button>
+          </div>
+        `;
+        grid.appendChild(div);
+      });
+      grid.querySelectorAll('[data-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const t = timers.find((x) => x.id === Number(btn.dataset.toggle));
+          if (t && t.remaining > 0) t.running = !t.running;
+          renderTimers();
+        });
+      });
+      grid.querySelectorAll('[data-tremove]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          timers = timers.filter((x) => x.id !== Number(btn.dataset.tremove));
+          renderTimers();
+        });
+      });
+    }
+
+    document.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [label, mins] = btn.dataset.preset.split('|');
+        addTimer(label, Number(mins));
+      });
+    });
+    document.getElementById('addTimerBtn').addEventListener('click', () => {
+      const label = document.getElementById('customTimerLabel').value.trim() || 'Timer';
+      const mins = Number(document.getElementById('customTimerMins').value) || 5;
+      addTimer(label, mins);
+      document.getElementById('customTimerLabel').value = '';
+    });
+
+    setInterval(() => {
+      document.getElementById('liveClock').textContent = new Date().toLocaleTimeString();
+      if (timers.some((t) => t.running && t.remaining > 0)) {
+        timers.forEach((t) => {
+          if (t.running && t.remaining > 0) t.remaining -= 1;
+        });
+        renderTimers();
+      }
+    }, 1000);
+
+    setInterval(renderSchedule, 60000);
+
+    document.getElementById('liveClock').textContent = new Date().toLocaleTimeString();
+    renderSchedule();
+    renderJupiter();
+    renderPrep();
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('Service worker registration failed:', err);
+        });
+      });
+    }
+    window.addEventListener('offline', () => {
+      document.title = 'ShiftCmd (Offline)';
+    });
+    window.addEventListener('online', () => {
+      document.title = 'Night-Shift Command Center';
+    });
+  </script>
+</body>
+</html>
